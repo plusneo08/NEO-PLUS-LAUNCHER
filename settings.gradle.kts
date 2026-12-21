@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "NEO PLUS IOS LUANCHER"
+rootProject.name = "NEO PLUS LAUNCHER"
 include(":app")
