@@ -145,7 +145,7 @@
 - Calls, SMS, WhatsApp / WhatsApp Business, Facebook / Messenger, email, notifications and call log are handled by the phone itself, never sent to the model.
 - Launcher insets use the phone's real system bar sizes.
 
-# NEO PLUS IOS LUANCHER
+# NEO PLUS LAUNCHER
 
 iPhone-style Android launcher built with Kotlin + Jetpack Compose.
 
