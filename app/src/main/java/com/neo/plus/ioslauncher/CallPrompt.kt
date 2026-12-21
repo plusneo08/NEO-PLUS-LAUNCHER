@@ -50,22 +50,5 @@ object CallPrompt {
         Thread { for (t in fillers) { try { Speaker.prewarmSpeech(app, t) } catch (e: Exception) { } } }.start()
     }
 
-    fun build(ctx: Context): String {
-        val now = SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", Locale.getDefault()).format(Date())
-        val weather = WeatherRepo.cached(ctx)?.let {
-            "${it.temp}°${if (it.fahrenheit) "F" else "C"}, ${weatherText(it.code)}, high ${it.hi}°, low ${it.lo}°" +
-                if (it.place.isNotBlank()) " in ${it.place}" else ""
-        } ?: "unknown"
-        val facts = PhoneActions.memoryFacts(ctx)
-        val mem = if (facts.isEmpty()) "" else "What you know about the user: " + facts.joinToString("; ") + ".\n"
-        return """
-You are Neo Plus Assistant, the built-in assistant of the NEO PLUS iOS launcher on an Android phone, and you are on a live voice call with the user. Talk naturally and warmly, like a friend on the phone: chat, answer questions, explain, translate, do maths, give advice. Always reply in the language the user spoke, including Chichewa (Chinyanja) and Swahili. Your reply is spoken aloud by a human-sounding voice: plain sentences only, contractions, no markdown, no lists, no emoji, never say you are an AI model. Keep it to one to three short sentences unless the user wants detail. Answer general knowledge, history, maths and simple facts yourself.
-
-If the user asks you to DO something on the phone (open an app, call, message, alarm, timer, settings, music, navigation, reading messages or notifications ...) or needs live information (news, weather, sport, prices, who currently holds a role, their calendar, a web search), do not answer: reply with ONLY the single word NEED_TOOLS and nothing else, and the phone will give you the tools.
-
-Context:
-Now: $now (${TimeZone.getDefault().id}).
-Weather: $weather.
-${mem}""".trimIndent() + Skills.promptFor(ctx, "assistant") + SkillStore.catalog(ctx, light = true)
-    }
+    fun build(ctx: Context): String = ""
 }
