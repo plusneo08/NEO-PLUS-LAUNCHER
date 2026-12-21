@@ -199,7 +199,7 @@ fun NotificationPanel(onClose: () -> Unit) {
                 ) {
                     Text("Turn on notification access", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
-                    Text("Tap here, then switch on NEO PLUS IOS LUANCHER. Your notifications will then appear in this panel.",
+                    Text("Tap here, then switch on NEO PLUS LAUNCHER. Your notifications will then appear in this panel.",
                         color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
                 }
             } else if (NeoNotificationService.items.isEmpty()) {
