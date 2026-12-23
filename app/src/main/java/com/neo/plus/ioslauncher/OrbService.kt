@@ -151,7 +151,7 @@ class OrbService : Service() {
     private class Pending(val app: String, val title: String, val text: String, val key: String? = null)
 
     private val main = Handler(Looper.getMainLooper())
-    private var io = Executors.newSingleThreadExecutor()
+    private var io = Executors.newCachedThreadPool()
     private lateinit var wm: WindowManager
     private val prefs by lazy { getSharedPreferences("neo_orb", Context.MODE_PRIVATE) }
 
@@ -723,7 +723,7 @@ class OrbService : Service() {
             val on = try { (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive } catch (e: Exception) { false }
             if (on) stopClap(false)
         }
-        if (!alive || paused || clapMode || st == St.THINKING || st == St.SPEAKING) return
+        if (!alive || paused || clapMode || st == St.SPEAKING) return
         if (mode == "manual" && !manualActive && !engaged()) { setState(St.IDLE); return }
         val r = recognizer ?: return
         SpeechFix.warm(this)
@@ -824,7 +824,7 @@ class OrbService : Service() {
 
         override fun onError(error: Int) {
             beepGuard()
-            if (!alive || paused || st == St.THINKING || st == St.SPEAKING) return
+            if (!alive || paused || st == St.SPEAKING) return
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                     if (mode == "manual" && !engaged()) { manualActive = false; setState(St.IDLE); return }
@@ -1000,13 +1000,22 @@ class OrbService : Service() {
                 } catch (e: Exception) {
                     e.message ?: "Something went wrong."
                 }
-                main.post { main.removeCallbacks(slowNotice); if (alive) speakReply(reply, natural = aiReply) }
+                main.post {
+                    main.removeCallbacks(slowNotice)
+                    if (alive) {
+                        if (TaskService.running()) sayQueue.addLast(reply)
+                        else speakReply(reply, natural = aiReply)
+                    }
+                }
             
                 }
             }
         } catch (e: Exception) {
             speakReply("Something went wrong.")
         }
+        // Re-arm the microphone while this request continues on its own worker thread.
+        // New requests can be accepted without cancelling existing work.
+        scheduleRestart(450)
     }
 
     /** Last turns as alternating user / assistant pairs, starting with the user. */
