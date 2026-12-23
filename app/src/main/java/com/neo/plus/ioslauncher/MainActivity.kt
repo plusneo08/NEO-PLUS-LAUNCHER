@@ -245,27 +245,18 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Asks for every runtime permission that is off, not just on the first start: a permission switched off later (by the
-     * user, Android's "remove unused permissions" or a battery manager) used to stay off for ever. A permission Android
-     * will not ask for any more ("don't ask again") is opened on the app's Settings page instead, at most every 6 hours.
+     * Initial setup only: ask once for the declared runtime permissions. Do not repeatedly interrupt the owner
+     * on every launcher resume or on a timer. If a permission is later revoked, the permission guard reports it
+     * in a notification; the feature that needs it must explain the missing permission and offer its relevant
+     * Settings/request flow when the owner next uses that feature.
      */
     private fun askPermissionsOnce() {
         val prefs = getSharedPreferences("neo_launcher", MODE_PRIVATE)
-        val first = !prefs.getBoolean("perms_asked_v3", false)
-        if (first) prefs.edit().putBoolean("perms_asked_v3", true).putBoolean("perm_first_walk", true).apply()
+        if (prefs.getBoolean("perms_asked_v4", false)) return
+        prefs.edit().putBoolean("perms_asked_v4", true).putBoolean("perm_first_walk", true).apply()
         val missing = PermissionGuard.missingRuntime(this)
-        if (missing.isEmpty()) return
-        val now = System.currentTimeMillis()
-        if (!first && now - prefs.getLong("perm_ask_at", 0L) < 30 * 60_000L) return
-        prefs.edit().putLong("perm_ask_at", now).apply()
-        val lastPrompt = prefs.getLong("perm_prompted_at", 0L)
-        if (first || missing.any { shouldShowRequestPermissionRationale(it) } || now - lastPrompt > 6 * 3600_000L) {
-            prefs.edit().putLong("perm_prompted_at", now).apply()
+        if (missing.isNotEmpty()) {
             permLauncher.launch(missing.toTypedArray())
-        } else if (now - lastPrompt > 60_000L && now - prefs.getLong("perm_settings_at", 0L) > 12 * 3600_000L) {
-            // Android showed no pop-up ("don't ask again"): the app's Settings page is the only place left, once every 12 hours
-            prefs.edit().putLong("perm_settings_at", now).apply()
-            safeStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
     }
 
