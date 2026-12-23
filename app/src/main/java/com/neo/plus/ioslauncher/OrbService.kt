@@ -678,7 +678,6 @@ class OrbService : Service() {
     private fun listenNow() {
         if (!alive) return
         val now = System.currentTimeMillis()
-        if (st == St.THINKING) return
         if (st == St.SPEAKING) {
             Speaker.stop()
             awaiting = null
@@ -923,6 +922,21 @@ class OrbService : Service() {
         }
         if (TaskLog.visible().isNotEmpty() && Regex("\\b(status|what is happening|what's happening|how are the tasks|what are the tasks doing|task status)\\b").containsMatchIn(tc)) {
             speakReply(TaskLog.summary()); return
+        }
+        val cancelAll = Regex("\\b(?:cancel|stop)\\s+(?:all\\s+)?tasks?\\b").matches(tc)
+        val cancelOne = Regex("\\b(?:cancel|stop)\\s+task\\s+(\\d+)\\b").find(tc)
+        if (cancelAll) {
+            val active = TaskLog.visible().filter { it.active }
+            active.forEach { it.stop() }
+            speakReply(if (active.isEmpty()) "There are no active tasks to cancel." else "I sent a stop request to ${active.size} task(s).")
+            return
+        }
+        if (cancelOne != null) {
+            val id = cancelOne.groupValues[1].toIntOrNull()
+            val task = id?.let { TaskLog.byId(it) }
+            if (task == null || !task.active) speakReply("I couldn't find an active task with that number.")
+            else { task.stop(); speakReply("I sent a stop request to task ${task.id}.") }
+            return
         }
         WebTask.handleSpoken(cmd)?.let { speakReply(it); return }
         // Split-screen tasks: a task spoken now opens its own pane (or a pane is closed / split mode is switched).
