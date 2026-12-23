@@ -190,10 +190,9 @@ class OrbService : Service() {
     private var shareBadge: TextView? = null
     private var shareScreen = false // resets to off every time the orb starts
 
-    // Replying to a message: 1 = "do you want to reply?", 2 = "what should I say?", 3 = "shall I send it?"
+    // Replying to a message: 1 = "do you want to reply?", 2 = "what should I say?" (sent as soon as it is said)
     private var replyStep = 0
     private var replyCtx: Pending? = null
-    private var draft = ""
     private fun engaged() = awaiting != null || replyStep != 0
     private val wakeRegex = Regex("""\b(?:hey|hi|ok|okay|hello|hay)\s+(?:neo|nio|neon|neo\s+plus)\b""", RegexOption.IGNORE_CASE)
 
@@ -1114,7 +1113,6 @@ class OrbService : Service() {
     private fun endReply() {
         replyStep = 0
         replyCtx = null
-        draft = ""
         main.removeCallbacks(replyTimeout)
     }
 
@@ -1144,35 +1142,29 @@ class OrbService : Service() {
                 when {
                     no -> { endReply(); speakReply("Okay.") }
                     direct != null && direct.groupValues[1].lowercase(Locale.ROOT) !in setOf("yes", "please") -> {
-                        draft = direct.groupValues[1].trim()
-                        replyStep = 3
-                        speakReply("I’ll send: $draft. Shall I send it?") { listenReply() }
+                        sendReply(p, direct.groupValues[1].trim())
                     }
                     yes -> { replyStep = 2; speakReply("What should I say?") { listenReply() } }
                     else -> { endReply(); handle(text) } // something else: treat it as a normal request
                 }
             }
-            2 -> {
-                draft = text.trim()
-                replyStep = 3
-                speakReply("I’ll send: $draft. Shall I send it?") { listenReply() }
+            else -> {
+                // Only these words on their own cancel; anything else is the message and goes straight away.
+                if (t in setOf("cancel", "stop", "never mind", "nevermind", "siyani")) { endReply(); speakReply("Okay, I won’t send it.") }
+                else sendReply(p, text.trim())
             }
-            else -> when {
-                no -> { endReply(); speakReply("Okay, I won’t send it.") }
-                yes -> {
-                    val body = draft
-                    endReply()
-                    cancelListening()
-                    setState(St.THINKING)
-                    val m = NotifStore.byKey(p.key)
-                    io.execute {
-                        val nn = NotifStore.noteByKey(p.key)
-                        val ok = (m != null && NotifStore.send(applicationContext, m, body)) || (nn != null && NotifStore.sendNote(applicationContext, nn, body))
-                        main.post { if (alive) speakReply(if (ok) "Sent." else "Sorry, I couldn’t send that reply.") }
-                    }
-                }
-                else -> { replyStep = 2; speakReply("Okay, what should I say instead?") { listenReply() } }
-            }
+        }
+    }
+
+    private fun sendReply(p: Pending, body: String) {
+        endReply()
+        cancelListening()
+        setState(St.THINKING)
+        val m = NotifStore.byKey(p.key)
+        io.execute {
+            val nn = NotifStore.noteByKey(p.key)
+            val ok = (m != null && NotifStore.send(applicationContext, m, body)) || (nn != null && NotifStore.sendNote(applicationContext, nn, body))
+            main.post { if (alive) speakReply(if (ok) "Sent." else "Sorry, I couldn’t send that reply.") }
         }
     }
 
