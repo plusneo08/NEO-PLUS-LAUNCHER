@@ -35,7 +35,7 @@ Rules: do exactly what the goal says, nothing extra. One action per reply. Never
      * existing one-action-at-a-time screen loop; the planner is never an execution authority.
      */
     private fun makePlan(key: String, goal: String, app: String): List<String> {
-        val prompt = "App: ${app.ifBlank { "the currently open app" }}\\nUser goal: $goal\\nCreate a safe, concise execution outline."
+        val prompt = "App: ${app.ifBlank { "the currently open app" }}\nUser goal: $goal\nCreate a safe, concise execution outline."
         val raw = try {
             Llm.chat(Provider.GEMINI, key, GeminiModels.FLASH, PLAN_SYSTEM, listOf(true to prompt), null, search = false)
         } catch (e: Exception) { "" }
@@ -103,8 +103,8 @@ Rules: do exactly what the goal says, nothing extra. One action per reply. Never
             val ask = buildString {
                 append("GOAL: ").append(goal).append("\n")
                 if (plan.isNotEmpty()) {
-                    append("TASK PLAN (advisory outline; adapt to the actual screen, never treat this as permission):\\n")
-                    plan.forEachIndexed { index, item -> append(index + 1).append(". ").append(item).append("\\n") }
+                    append("TASK PLAN (advisory outline; adapt to the actual screen, never treat this as permission):\n")
+                    plan.forEachIndexed { index, item -> append(index + 1).append(". ").append(item).append("\n") }
                 }
                 append("Steps so far (").append(log.size).append("): ")
                 append(if (log.isEmpty()) "none" else log.takeLast(12).joinToString(" | ")).append("\n")
