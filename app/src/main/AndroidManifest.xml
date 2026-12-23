@@ -366,7 +366,7 @@
 
         <receiver android:name=".SchedulerReceiver" android:exported="false" />
         <receiver android:name=".GoalReceiver" android:exported="false" />
-        <receiver android:name=".GuardReceiver" android:exported="false" />
+        <receiver android:name=".BatteryModeReceiver" android:exported="false" />\n        <receiver android:name=".GuardReceiver" android:exported="false" />
         <receiver android:name=".CallStateReceiver" android:exported="true">
             <intent-filter><action android:name="android.intent.action.PHONE_STATE" /></intent-filter>
         </receiver>
