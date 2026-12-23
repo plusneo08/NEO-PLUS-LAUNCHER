@@ -145,22 +145,22 @@ object Proactive {
         val pct = level * 100 / scale
         val charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
         val pr = p(c)
-        var stage = pr.getInt("bat_stage", 0)
-        if (charging || pct >= 30) { if (stage != 0) pr.edit().putInt("bat_stage", 0).apply(); return }
+        if (charging || pct > 30) {
+            pr.edit().putInt("bat_stage", 0).apply()
+            return
+        }
+        if (BatteryPolicy.mode(c) != BatteryPolicy.SMART) return
+        val stage = pr.getInt("bat_stage", 0)
         when {
-            pct <= 5 && stage < 3 -> {
-                pr.edit().putInt("bat_stage", 3).apply()
-                tell(c, line(c, "Battery is critical at $pct%") + " Please plug in the charger.", urgent = true,
-                    tap = Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
-            }
             pct <= 15 && stage < 2 -> {
                 pr.edit().putInt("bat_stage", 2).apply()
-                if (saverOn(c)) tell(c, line(c, "Battery at $pct%. I have turned on power saving"), tap = Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
-                else tell(c, line(c, "Battery at $pct%. Shall I enable power saving? Tap to open it", '?'), tap = Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+                BatteryPolicy.showChoice(c, pct, critical = true)
+                tell(c, line(c, "Battery is low at $pct%. I have not changed your battery settings. Please choose a NEO PLUS battery mode and consider charging."), urgent = true)
             }
-            pct <= 20 && stage < 1 -> {
+            pct <= 30 && stage < 1 -> {
                 pr.edit().putInt("bat_stage", 1).apply()
-                tell(c, line(c, "Battery at $pct%. I will switch on power saving at 15%"))
+                BatteryPolicy.showChoice(c, pct, critical = false)
+                tell(c, line(c, "Battery is at $pct%. Which battery mode would you like me to use?"), speak = true)
             }
         }
     }
