@@ -37,10 +37,20 @@ object BatteryPolicy {
         if (value !in setOf(PAUSE_ALL, RUN_ALL, RESTRICT, SMART)) return
         ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
             .edit().putString("mode", value).putBoolean("owner_selected", true).apply()
+        // Apply only NEO PLUS's own policy. Android's global Battery Saver is never changed here.
+        when (value) {
+            PAUSE_ALL -> {
+                Proactive.setEnabled(ctx, false)
+                try { OrbService.stop(ctx) } catch (_: Exception) { }
+                // Explicit Pause All also asks each currently active assistant task to stop.
+                try { TaskLog.visible().filter { it.active }.forEach { it.stop() } } catch (_: Exception) { }
+            }
+            RUN_ALL, SMART, RESTRICT -> Proactive.setEnabled(ctx, true)
+        }
         val message = when (value) {
-            PAUSE_ALL -> "Pause All selected. Optional NEO PLUS background work should remain paused."
-            RUN_ALL -> "Run All selected. NEO PLUS battery restrictions are disabled."
-            RESTRICT -> "Restrict selected apps/actions selected. Choose the restrictions in Battery settings when available."
+            PAUSE_ALL -> "Pause All selected. NEO PLUS voice and proactive checks are paused; active tasks received stop requests."
+            RUN_ALL -> "Run All selected. NEO PLUS proactive checks are enabled. Open the launcher to resume microphone listening."
+            RESTRICT -> "Restrict selected. Per-app and per-action restriction controls are not yet available in this build."
             else -> "Smart Management selected. NEO PLUS will ask before applying optional restrictions."
         }
         try {
