@@ -36,6 +36,10 @@ object HudState {
     @Volatile var current = ""
     private val main = Handler(Looper.getMainLooper())
 
+    @Volatile var caption = ""
+    @Volatile var captionAt = 0L
+    fun caption(text: String) { caption = text.trim(); captionAt = System.currentTimeMillis() }
+
     fun event(ctx: Context, text: String) {
         val t = text.trim().replace('\n', ' ').take(90)
         if (t.isEmpty()) return
@@ -281,6 +285,32 @@ private class NeoHudView(c: Context) : View(c) {
     private fun topInset(): Float =
         if (Build.VERSION.SDK_INT >= 23) (rootWindowInsets?.systemWindowInsetTop ?: 0).toFloat() else 0f
 
+    private val blue = Color.rgb(40, 150, 255)
+    private val violet = Color.rgb(176, 80, 255)
+
+    private fun text(cv: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.LEFT, maxW: Float = 0f) {
+        tp.style = Paint.Style.FILL
+        tp.textSize = size
+        tp.textAlign = align
+        tp.color = color
+        tp.setShadowLayer(6f * u, 0f, 0f, col(color, Color.alpha(color)))
+        val out = if (maxW > 0f) TextUtils.ellipsize(s, TextPaint(tp), maxW, TextUtils.TruncateAt.END).toString() else s
+        cv.drawText(out, x, y, tp)
+        tp.clearShadowLayer()
+    }
+
+    /** A neon line: a wide faint stroke under a thin bright one. */
+    private fun neonArc(cv: Canvas, box: RectF, start: Float, sweep: Float, color: Int, width: Float, fade: Int) {
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = width * 3.5f
+        p.color = col(color, 45 * fade / 255)
+        cv.drawArc(box, start, sweep, false, p)
+        p.strokeWidth = width
+        p.color = col(color, 240 * fade / 255)
+        cv.drawArc(box, start, sweep, false, p)
+    }
+
     override fun onDraw(cv: Canvas) {
         if (HudOverlay.shotHold) return // a screenshot is being taken for the AI: draw nothing so it sees the real screen
         val w = width.toFloat(); val h = height.toFloat()
@@ -291,353 +321,106 @@ private class NeoHudView(c: Context) : View(c) {
         val now = SystemClock.uptimeMillis()
         val t = (now - born) / 1000f
         val fade = (((now - born) / 350f).coerceIn(0f, 1f) * 255).toInt()
-        val bad = rows.any { it.first == 2 } || alert
-        val veil = if (elsewhere) 0.42f else 1f
+        val failed = rows.lastOrNull()?.first == 2
+        val main = if (failed) red else if (alert) amber else blue
+        val veil = if (elsewhere) 0.55f else 1f
+        val pad = 20f * u
 
-        // 1. Dark veil (much lighter over other apps so they stay visible)
+        // background
         p.style = Paint.Style.FILL
-        p.shader = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(
-                Color.argb((110 * veil * fade / 255).toInt(), 2, 10, 18),
-                Color.argb((85 * veil * fade / 255).toInt(), 3, 16, 26),
-                Color.argb((190 * veil * fade / 255).toInt(), 2, 8, 16)
-            ),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        p.shader = LinearGradient(0f, 0f, 0f, h,
+            intArrayOf(col(Color.rgb(4, 6, 28), (225 * veil).toInt() * fade / 255), col(Color.rgb(14, 6, 40), (190 * veil).toInt() * fade / 255), col(Color.rgb(3, 4, 22), (235 * veil).toInt() * fade / 255)),
+            null, Shader.TileMode.CLAMP)
         cv.drawRect(0f, 0f, w, h, p)
         p.shader = null
 
-        // 2. Clock + date (top-left)
-        val left = 22f * u
-        val top = topInset() + (if (elsewhere) 6f * u else 54f * u)
-        val base = top + 52f * u
-        val date = Date()
-        val hm = timeFmt.format(date)
-        clockP.textSize = 58f * u
-        clockP.color = col(teal, 235 * fade / 255)
-        clockP.setShadowLayer(5f * u, 0f, 0f, Color.argb(200, 0, 0, 0))
-        cv.drawText(hm, left, base, clockP)
-        val hmW = clockP.measureText(hm)
-        clockP.textSize = 20f * u
-        clockP.color = col(teal, 190 * fade / 255)
-        cv.drawText(secFmt.format(date), left + hmW + 8f * u, base - 6f * u, clockP)
-        clockP.clearShadowLayer()
-        tp.style = Paint.Style.FILL; tp.textSize = 13f * u; tp.color = col(teal, 200 * fade / 255)
-        tp.setShadowLayer(4f * u, 0f, 0f, Color.argb(200, 0, 0, 0))
-        cv.drawText(dateFmt.format(date).uppercase(Locale.getDefault()), left + 2f * u, base + 22f * u, tp)
-        tp.clearShadowLayer()
+        // header
+        val top = topInset() + 30f * u
+        text(cv, timeFmt.format(Date()), pad, top, 22f * u, col(cyan, fade))
+        text(cv, "PWR ${(batteryPct * 100).toInt()}%  " + if (online) "ONLINE" else "OFFLINE", w - pad, top, 12f * u, col(if (online) cyan else red, fade), Paint.Align.RIGHT)
+        text(cv, title.uppercase(Locale.getDefault()), w / 2f, top + 34f * u, 16f * u, col(Color.WHITE, fade), Paint.Align.CENTER, w - pad * 2f)
+        if (elsewhere && appLabel.isNotBlank()) text(cv, "IN " + appLabel.uppercase(Locale.getDefault()), w / 2f, top + 52f * u, 11f * u, col(violet, fade), Paint.Align.CENTER)
 
-        // 3. System diagnostics + location / network
-        val boxY = base + 36f * u
-        drawSystemDiagnostics(cv, left, boxY, w * 0.43f, 86f * u, fade, t)
-        val infoY = boxY + 86f * u + 20f * u
-        tp.textSize = 12.5f * u
-        tp.setShadowLayer(4f * u, 0f, 0f, Color.argb(200, 0, 0, 0))
-        tp.color = col(Color.WHITE, 215 * fade / 255)
-        val loc = "LOCATION: " + (place.ifBlank { "—" }).uppercase(Locale.getDefault()).take(18)
-        cv.drawText(loc, left, infoY, tp)
-        val netLabel = "NETWORK: "
-        cv.drawText(netLabel, left, infoY + 17f * u, tp)
-        tp.color = col(if (online) green else red, 235 * fade / 255)
-        cv.drawText(if (online) "ONLINE" else "OFFLINE", left + tp.measureText(netLabel), infoY + 17f * u, tp)
-        tp.clearShadowLayer()
-
-        // 4. Ring + visor
-        val cx = w * 0.50f
-        val cy = h * 0.46f
-        val r = minOf(w * 0.37f, h * 0.17f)
-        drawRing(cv, cx, cy, r, t, fade, bad)
-
-        // 5. Terminal feed
-        drawTerminalFeed(cv, w, h, t, fade)
-    }
-
-    private fun drawSystemDiagnostics(cv: Canvas, x: Float, y: Float, boxW: Float, boxH: Float, fade: Int, t: Float) {
-        val cut = 11f * u
+        // hologram: platform, light beam, turning globe, progress ring
+        val cx = w / 2f
+        val cy = h * 0.34f
+        val r = minOf(w * 0.30f, h * 0.15f)
+        val floorY = cy + r * 1.35f
+        p.shader = LinearGradient(0f, floorY, 0f, cy - r, col(main, 110 * fade / 255), col(violet, 0), Shader.TileMode.CLAMP)
         panelPath.reset()
-        panelPath.moveTo(x, y)
-        panelPath.lineTo(x + boxW - cut, y)
-        panelPath.lineTo(x + boxW, y + cut)
-        panelPath.lineTo(x + boxW, y + boxH)
-        panelPath.lineTo(x + cut, y + boxH)
-        panelPath.lineTo(x, y + boxH - cut)
-        panelPath.close()
-
-        p.style = Paint.Style.FILL
-        p.color = Color.argb((120 * fade / 255), 5, 24, 36)
+        panelPath.moveTo(cx - r * 0.45f, floorY); panelPath.lineTo(cx - r * 1.1f, cy - r); panelPath.lineTo(cx + r * 1.1f, cy - r); panelPath.lineTo(cx + r * 0.45f, floorY); panelPath.close()
         cv.drawPath(panelPath, p)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 1.3f * u
-        p.color = col(teal, 170 * fade / 255)
-        cv.drawPath(panelPath, p)
-
-        tp.style = Paint.Style.FILL
-        tp.textSize = 12.5f * u
-        tp.color = col(teal, 225 * fade / 255)
-        cv.drawText("SYSTEM DIAGNOSTICS", x + 9f * u, y + 17f * u, tp)
-
-        val linkFill = (0.45f + 0.25f * sin(t * 2.2f)).coerceIn(0.2f, 0.95f)
-        val bars = listOf(
-            Triple("POWER", batteryPct, green),
-            Triple("LINK", if (online) linkFill else 0.08f, green),
-            Triple("CORE TEMP", coreTempNorm, if (coreTempNorm > 0.78f) amber else green)
-        )
-        bars.forEachIndexed { idx, (label, pct, barCol) ->
-            val rowY = y + 36f * u + idx * 18f * u
-            tp.textSize = 11.5f * u
-            tp.color = col(teal, 215 * fade / 255)
-            cv.drawText(label, x + 9f * u, rowY, tp)
-            val bx = x + 84f * u
-            val bw = boxW - 96f * u
-            val bh = 8f * u
-            oval.set(bx, rowY - bh, bx + bw, rowY)
-            p.style = Paint.Style.STROKE; p.strokeWidth = 1.1f * u
-            p.color = col(teal, 130 * fade / 255)
-            cv.drawRoundRect(oval, 4f * u, 4f * u, p)
-            oval.set(bx + 1.2f * u, rowY - bh + 1.2f * u, bx + 1.2f * u + (bw - 2.4f * u) * pct, rowY - 1.2f * u)
-            p.style = Paint.Style.FILL
-            p.color = col(barCol, 230 * fade / 255)
-            cv.drawRoundRect(oval, 3f * u, 3f * u, p)
+        p.shader = null
+        for (i in 0 until 3) {
+            val rx = r * (0.55f + 0.3f * i)
+            oval.set(cx - rx, floorY - rx * 0.22f, cx + rx, floorY + rx * 0.22f)
+            val spin = t * (if (i % 2 == 0) 60f else -45f)
+            neonArc(cv, oval, spin, 250f, if (i % 2 == 0) main else violet, 1.6f * u, fade)
         }
-    }
-
-    private fun drawRing(cv: Canvas, cx: Float, cy: Float, r: Float, t: Float, fade: Int, bad: Boolean) {
-        val accent = if (bad) red else cyan
-
-        p.style = Paint.Style.FILL
-        p.color = col(cyanDeep, 55 * fade / 255)
-        cv.drawCircle(cx, cy, r * 1.12f, p)
-
-        // Outer structural ring + diagonal rays
+        val gr = r * 0.62f
         p.style = Paint.Style.STROKE
-        p.strokeWidth = 1.4f * u
-        p.color = col(accent, 110 * fade / 255)
-        cv.drawCircle(cx, cy, r * 1.08f, p)
-        for (deg in listOf(35.0, 145.0, 215.0, 325.0)) {
-            val rad = Math.toRadians(deg)
-            cv.drawLine(
-                cx + (cos(rad) * r * 0.98f).toFloat(), cy + (sin(rad) * r * 0.98f).toFloat(),
-                cx + (cos(rad) * r * 1.24f).toFloat(), cy + (sin(rad) * r * 1.24f).toFloat(), p
-            )
-        }
-
-        // Gold segmented bevel ring
-        p.strokeWidth = 8f * u
-        p.strokeCap = Paint.Cap.BUTT
-        oval.set(cx - r * 0.94f, cy - r * 0.94f, cx + r * 0.94f, cy + r * 0.94f)
-        p.color = col(gold, 185 * fade / 255)
-        for (i in 0 until 4) cv.drawArc(oval, t * 28f + i * 90f + 8f, 74f, false, p)
-
-        // 60-tick compass ring
-        p.strokeWidth = 1.6f * u
-        p.color = col(Color.WHITE, 150 * fade / 255)
-        for (i in 0 until 60) {
-            val a = Math.toRadians((i * 6.0) + t * 14.0)
-            val r1 = r * 0.99f
-            val r2 = r * (if (i % 5 == 0) 1.06f else 1.025f)
-            cv.drawLine(
-                cx + (cos(a) * r1).toFloat(), cy + (sin(a) * r1).toFloat(),
-                cx + (cos(a) * r2).toFloat(), cy + (sin(a) * r2).toFloat(), p
-            )
-        }
-
-        // Counter-rotating telemetry arcs
-        p.strokeWidth = 4.5f * u
-        oval.set(cx - r * 0.85f, cy - r * 0.85f, cx + r * 0.85f, cy + r * 0.85f)
-        p.color = col(accent, 230 * fade / 255)
-        for (i in 0 until 3) cv.drawArc(oval, -t * 75f + i * 120f, 76f, false, p)
-
-        // Inner dashed ring
-        p.strokeWidth = 2f * u
-        oval.set(cx - r * 0.78f, cy - r * 0.78f, cx + r * 0.78f, cy + r * 0.78f)
-        p.color = col(gold, 190 * fade / 255)
-        for (i in 0 until 12) cv.drawArc(oval, t * 52f + i * 30f, 16f, false, p)
-
-        // --- Visor ---
-        val innerR = r * 0.74f
-        clipPath.reset()
-        clipPath.addCircle(cx, cy, innerR, Path.Direction.CW)
-        cv.save()
-        cv.clipPath(clipPath)
-
-        p.style = Paint.Style.FILL
-        p.color = Color.argb((175 * fade / 255), 3, 20, 32)
-        cv.drawCircle(cx, cy, innerR, p)
-
-        // Scan grid
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 0.8f * u
-        p.color = col(cyan, 40 * fade / 255)
-        val step = 14f * u
-        var gx = cx - innerR
-        while (gx <= cx + innerR) { cv.drawLine(gx, cy - innerR, gx, cy + innerR, p); gx += step }
-        var gy = cy - innerR
-        while (gy <= cy + innerR) { cv.drawLine(cx - innerR, gy, cx + innerR, gy, p); gy += step }
-
-        // Wireframe globe
-        val globeR = innerR * 0.40f
-        p.strokeWidth = 1.1f * u
+        p.strokeWidth = 1f * u
         p.color = col(cyan, 120 * fade / 255)
-        cv.drawCircle(cx, cy, globeR, p)
-        for (lat in listOf(-0.6f, -0.3f, 0f, 0.3f, 0.6f)) {
-            val ry = globeR * kotlin.math.sqrt((1f - lat * lat).coerceAtLeast(0.05f))
-            oval.set(cx - ry, cy + lat * globeR - ry * 0.28f, cx + ry, cy + lat * globeR + ry * 0.28f)
-            cv.drawOval(oval, p)
+        cv.drawCircle(cx, cy, gr, p)
+        for (i in 0 until 5) {
+            val rx = kotlin.math.abs(gr * cos((t * 0.25f + i / 5f) * Math.PI).toFloat())
+            oval.set(cx - rx, cy - gr, cx + rx, cy + gr); cv.drawOval(oval, p)
         }
-        for (mIdx in 0 until 4) {
-            val phase = ((t * 0.6f + mIdx * 0.25f) % 1f)
-            val rx = globeR * cos(phase * Math.PI).toFloat()
-            oval.set(cx - kotlin.math.abs(rx), cy - globeR, cx + kotlin.math.abs(rx), cy + globeR)
-            cv.drawOval(oval, p)
+        for (lat in listOf(-0.55f, 0f, 0.55f)) {
+            val half = gr * kotlin.math.sqrt(1f - lat * lat)
+            oval.set(cx - half, cy + lat * gr - half * 0.2f, cx + half, cy + lat * gr + half * 0.2f); cv.drawOval(oval, p)
         }
+        oval.set(cx - r, cy - r, cx + r, cy + r)
+        neonArc(cv, oval, 0f, 360f, col(violet, 255), 1f * u, fade / 3)
+        if (progress in 0f..1f) neonArc(cv, oval, -90f, 360f * progress, main, 6f * u, fade)
+        else neonArc(cv, oval, t * 140f, 90f, main, 6f * u, fade)
+        val centre = if (progress in 0f..1f) "${(progress * 100).toInt()}%" else if (alert) "WAITING" else "WORKING"
+        text(cv, centre, cx, cy + 10f * u, if (progress in 0f..1f) 30f * u else 17f * u, col(Color.WHITE, fade), Paint.Align.CENTER)
 
-        // Helmet icon (top-left of the visor)
-        val hw = 30f * u; val hh = 34f * u
-        val hx = cx - innerR * 0.62f; val hy = cy - innerR * 0.62f
-        p.strokeWidth = 1.3f * u
-        p.color = col(gold, 215 * fade / 255)
-        oval.set(hx, hy, hx + hw, hy + hh)
-        cv.drawRoundRect(oval, 5f * u, 5f * u, p)
-        panelPath.reset()
-        panelPath.moveTo(hx + hw * 0.50f, hy + hh * 0.14f)
-        panelPath.lineTo(hx + hw * 0.82f, hy + hh * 0.34f)
-        panelPath.lineTo(hx + hw * 0.78f, hy + hh * 0.72f)
-        panelPath.lineTo(hx + hw * 0.62f, hy + hh * 0.88f)
-        panelPath.lineTo(hx + hw * 0.38f, hy + hh * 0.88f)
-        panelPath.lineTo(hx + hw * 0.22f, hy + hh * 0.72f)
-        panelPath.lineTo(hx + hw * 0.18f, hy + hh * 0.34f)
-        panelPath.close()
-        p.color = col(accent, 220 * fade / 255)
-        cv.drawPath(panelPath, p)
-        cv.drawLine(hx + hw * 0.28f, hy + hh * 0.46f, hx + hw * 0.44f, hy + hh * 0.50f, p)
-        cv.drawLine(hx + hw * 0.72f, hy + hh * 0.46f, hx + hw * 0.56f, hy + hh * 0.50f, p)
-
-        // Live step text next to the helmet (the last real steps)
-        tp.style = Paint.Style.FILL
-        tp.textAlign = Paint.Align.LEFT
-        tp.textSize = 7.5f * u
-        tp.color = col(teal, 225 * fade / 255)
-        val tx = hx + hw + 7f * u
-        val maxW = (cx + innerR * 0.80f) - tx
-        rows.takeLast(4).forEachIndexed { i, (_, msg) ->
-            val line = TextUtils.ellipsize(msg.uppercase(Locale.getDefault()), TextPaint(tp), maxW, TextUtils.TruncateAt.END).toString()
-            cv.drawText(line, tx, hy + 8f * u + i * 9f * u, tp)
+        // current steps
+        var y = floorY + r * 0.55f
+        text(cv, "CURRENT STEPS", pad, y, 11f * u, col(violet, fade))
+        y += 24f * u
+        val shown = rows.takeLast(5)
+        if (shown.isEmpty()) text(cv, "Waiting for the first step…", pad + 18f * u, y, 13f * u, col(Color.WHITE, 170 * fade / 255))
+        shown.forEachIndexed { i, (kind, msg) ->
+            val last = i == shown.lastIndex
+            val c = when { kind == 2 -> red; last && alert -> amber; last -> cyan; else -> green }
+            p.style = Paint.Style.FILL
+            p.color = col(c, (if (last) (170 + 85 * sin(t * 5f)).toInt() else 200) * fade / 255)
+            cv.drawCircle(pad + 5f * u, y - 4.5f * u, 4f * u, p)
+            text(cv, msg, pad + 18f * u, y, 13f * u, col(if (last) Color.WHITE else c, (if (last) 255 else 190) * fade / 255), maxW = w - pad * 2f - 18f * u)
+            y += 22f * u
         }
 
-        // Module title (top of the visor)
-        tp.textAlign = Paint.Align.CENTER
-        tp.textSize = 8f * u
-        tp.color = col(gold, 230 * fade / 255)
-        cv.drawText("MODULE // " + title.uppercase(Locale.getDefault()).take(22), cx, cy - innerR * 0.82f, tp)
-
-        // Side dials: battery (left), core temperature (right)
-        val sideOffset = innerR * 0.62f
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 1.4f * u
-        p.color = col(gold, 200 * fade / 255)
-        cv.drawCircle(cx - sideOffset, cy + innerR * 0.08f, 14f * u, p)
-        cv.drawCircle(cx + sideOffset, cy + innerR * 0.08f, 14f * u, p)
-        p.strokeWidth = 2.6f * u
-        oval.set(cx - sideOffset - 18f * u, cy + innerR * 0.08f - 18f * u, cx - sideOffset + 18f * u, cy + innerR * 0.08f + 18f * u)
-        p.color = col(green, 220 * fade / 255)
-        cv.drawArc(oval, -90f, 360f * batteryPct, false, p)
-        oval.set(cx + sideOffset - 18f * u, cy + innerR * 0.08f - 18f * u, cx + sideOffset + 18f * u, cy + innerR * 0.08f + 18f * u)
-        p.color = col(if (coreTempNorm > 0.78f) amber else cyan, 220 * fade / 255)
-        cv.drawArc(oval, -90f, 360f * coreTempNorm, false, p)
-
-        // Bottom of the visor: front app, live operation, progress, task count
-        tp.style = Paint.Style.FILL
-        tp.textAlign = Paint.Align.CENTER
-        if (appLabel.isNotBlank()) {
-            tp.textSize = 8.5f * u
-            tp.color = col(gold, 235 * fade / 255)
-            cv.drawText("APP // " + appLabel.uppercase(Locale.getDefault()).take(20), cx, cy + innerR * 0.44f, tp)
-        }
-        val liveOp = newest.ifBlank { HudState.current.ifBlank { "STANDBY // MONITORING" } }.take(30)
-        tp.textSize = 8.5f * u
-        tp.color = col(if (alert) amber else cyan, 235 * fade / 255)
-        cv.drawText(liveOp.uppercase(Locale.getDefault()), cx, cy + innerR * 0.58f, tp)
-        if (progress in 0f..1f) {
-            tp.color = col(gold, 225 * fade / 255)
-            cv.drawText("PROGRESS // ${(progress * 100).toInt()}%", cx, cy + innerR * 0.71f, tp)
-        }
-        val activeCount = TaskLog.activeCount().coerceAtLeast(if (TaskService.running()) 1 else 0)
-        tp.textSize = 7.5f * u
-        tp.color = col(teal, 200 * fade / 255)
-        cv.drawText("TASKS: $activeCount", cx, cy + innerR * 0.84f, tp)
-
-        cv.restore()
-        tp.textAlign = Paint.Align.LEFT
+        drawCaption(cv, w, h, pad, fade)
     }
 
-    private fun drawTerminalFeed(cv: Canvas, w: Float, h: Float, t: Float, fade: Int) {
-        val padX = 22f * u
-        val lineH = 26f * u
-        val maxW = w - padX * 2f
-
-        // Build "> STEP... STATUS" lines out of the real task lines
-        val feed = ArrayList<Triple<String, String, Int>>()
-        val appLine = elsewhere && appLabel.isNotBlank()
-        if (appLine) feed += Triple("APP IN FRONT: " + appLabel.uppercase(Locale.getDefault()), "... ACTIVE", 0)
-        val shown = rows.takeLast(if (appLine) 4 else 5)
-        shown.forEachIndexed { i, (kind, msg) ->
-            val txt = msg.trim().trimEnd('.', '…', ':', ' ').uppercase(Locale.getDefault())
-            val last = i == shown.lastIndex
-            val suf = when {
-                kind == 2 -> "... FAILED"
-                last && alert -> "... AWAITING INPUT"
-                last && progress in 0f..1f -> " [${(progress * 100).toInt()}%]"
-                last -> "... ACTIVE"
-                else -> "... COMPLETE"
-            }
-            feed += Triple(txt, suf, kind)
+    /** What is being said (by the assistant or by you), wrapped to at most three lines. */
+    private fun drawCaption(cv: Canvas, w: Float, h: Float, pad: Float, fade: Int) {
+        if (System.currentTimeMillis() - HudState.captionAt > 9000L) return
+        var rest = HudState.caption
+        if (rest.isEmpty()) return
+        tp.textSize = 15f * u
+        val maxW = w - pad * 2f - 24f * u
+        val lines = ArrayList<String>()
+        while (rest.isNotEmpty()) {
+            var n = tp.breakText(rest, true, maxW, null).coerceAtLeast(1)
+            if (n < rest.length) rest.lastIndexOf(' ', n).let { if (it > 0) n = it }
+            lines += rest.substring(0, n).trim()
+            rest = rest.substring(n).trim()
         }
-        if (feed.isEmpty()) feed += Triple("AWAITING LIVE TASK EVENTS", "... STANDBY", 0)
-
-        val y0 = h * 0.625f
-        tp.style = Paint.Style.FILL
-        tp.textAlign = Paint.Align.LEFT
-        tp.setShadowLayer(4f * u, 0f, 0f, Color.argb(230, 0, 0, 0))
-        feed.forEachIndexed { idx, (txt, suf, kind) ->
-            val y = y0 + idx * lineH
-            val lastRow = idx == feed.lastIndex
-            tp.textSize = 15f * u
-            var line = "> $txt$suf"
-            val wide = tp.measureText(line)
-            if (wide > maxW) { tp.textSize = maxOf(10f * u, 15f * u * maxW / wide) }
-            if (tp.measureText(line) > maxW) {
-                val room = (maxW - tp.measureText("> $suf")).coerceAtLeast(10f * u)
-                line = "> " + TextUtils.ellipsize(txt, TextPaint(tp), room, TextUtils.TruncateAt.END) + suf
-            }
-            val isNew = lastRow && (SystemClock.uptimeMillis() - newestAt) < 1200L
-            val color = when {
-                kind == 2 -> red
-                lastRow && alert -> amber
-                else -> teal
-            }
-            tp.color = col(color, (if (isNew || lastRow) 255 else 220) * fade / 255)
-            cv.drawText(line, padX, y, tp)
-            if (lastRow && ((t * 2f).toInt() % 2) == 0) {
-                p.style = Paint.Style.FILL
-                p.color = col(green, 240 * fade / 255)
-                cv.drawRect(padX - 14f * u, y - 15f * u, padX - 8f * u, y + 2f * u, p)
-            }
-        }
-        tp.clearShadowLayer()
-
-        // Thin progress line under the feed
-        if (progress in 0f..1f) {
-            val by = y0 + feed.size * lineH + 4f * u
-            val bw = w - padX * 2f
-            p.style = Paint.Style.FILL
-            p.color = col(cyanDeep, 150 * fade / 255)
-            oval.set(padX, by, padX + bw, by + 3f * u)
-            cv.drawRoundRect(oval, 2f * u, 2f * u, p)
-            p.color = col(if (alert) amber else gold, 235 * fade / 255)
-            oval.set(padX, by, padX + bw * progress, by + 3f * u)
-            cv.drawRoundRect(oval, 2f * u, 2f * u, p)
-        }
+        val shown = lines.takeLast(3)
+        val bottom = h - 90f * u
+        oval.set(pad, bottom - shown.size * 21f * u - 20f * u, w - pad, bottom)
+        p.style = Paint.Style.FILL
+        p.color = col(Color.rgb(10, 8, 40), 220 * fade / 255)
+        cv.drawRoundRect(oval, 14f * u, 14f * u, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.4f * u
+        p.color = col(violet, 220 * fade / 255)
+        cv.drawRoundRect(oval, 14f * u, 14f * u, p)
+        val first = oval.top + 25f * u
+        shown.forEachIndexed { i, line -> text(cv, line, w / 2f, first + i * 21f * u, 15f * u, col(Color.WHITE, fade), Paint.Align.CENTER) }
     }
 }

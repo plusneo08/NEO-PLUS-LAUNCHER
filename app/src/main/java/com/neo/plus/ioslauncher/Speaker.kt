@@ -452,11 +452,13 @@ object Speaker {
         appCtx = app
         main.post {
             if (text.isBlank()) { onDone?.invoke(); return@post }
+            // The task HUD shows each spoken sentence as a caption.
+            val started: (String) -> Unit = { HudState.caption(it); onStart?.invoke(it) }
             // One voice for everything: when a Gemini key exists, command answers and announcements use the same Gemini
             // voice as chat replies (the phone's own voice is a different speaker and sounded like a second person).
             val cfg = NaturalVoice.config(app)
-            if (cfg != null && (geminiAlways(app) || !LangGuess.isChichewa(text))) speakNatural(app, text, cfg, onStart, onDone)
-            else speakSystem(app, text, onStart, onDone)
+            if (cfg != null && (geminiAlways(app) || !LangGuess.isChichewa(text))) speakNatural(app, text, cfg, started, onDone)
+            else speakSystem(app, text, started, onDone)
         }
     }
 

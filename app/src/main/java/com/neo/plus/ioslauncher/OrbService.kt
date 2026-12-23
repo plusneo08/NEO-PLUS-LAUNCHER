@@ -609,6 +609,7 @@ class OrbService : Service() {
     private val hideSub = Runnable { sub?.visibility = View.GONE }
 
     private fun subtitle(text: String, fromUser: Boolean) {
+        if (text.isNotBlank()) HudState.caption(if (fromUser) "You: $text" else text)
         val t = sub ?: return
         if (stealth() && !awake()) return // hidden standby: nothing is shown until the wake phrase is heard
         main.removeCallbacks(hideSub)
