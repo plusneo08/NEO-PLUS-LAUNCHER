@@ -1160,19 +1160,24 @@ class OrbService : Service() {
             else -> when {
                 no -> { endReply(); speakReply("Okay, I won’t send it.") }
                 yes -> {
-                    val body = draft
-                    endReply()
-                    cancelListening()
-                    setState(St.THINKING)
-                    val m = NotifStore.byKey(p.key)
-                    io.execute {
-                        val nn = NotifStore.noteByKey(p.key)
-                        val ok = (m != null && NotifStore.send(applicationContext, m, body)) || (nn != null && NotifStore.sendNote(applicationContext, nn, body))
-                        main.post { if (alive) speakReply(if (ok) "Sent." else "Sorry, I couldn’t send that reply.") }
-                    }
+                    sendReply(p, draft)
                 }
                 else -> { replyStep = 2; speakReply("Okay, what should I say instead?") { listenReply() } }
             }
+        }
+    }
+
+    /** Sends a reply only after handleReplyStep has received the owner's explicit confirmation. */
+    private fun sendReply(p: Pending, body: String) {
+        endReply()
+        cancelListening()
+        setState(St.THINKING)
+        val message = NotifStore.byKey(p.key)
+        io.execute {
+            val note = NotifStore.noteByKey(p.key)
+            val sent = (message != null && NotifStore.send(applicationContext, message, body)) ||
+                (note != null && NotifStore.sendNote(applicationContext, note, body))
+            main.post { if (alive) speakReply(if (sent) "Sent." else "Sorry, I couldn’t send that reply.") }
         }
     }
 
