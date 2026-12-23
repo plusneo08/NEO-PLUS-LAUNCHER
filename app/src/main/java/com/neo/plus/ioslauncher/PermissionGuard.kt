@@ -140,15 +140,13 @@ object PermissionGuard {
     }
 
     /**
-     * Called whenever the launcher comes to the front. Opens the next thing that needs the user, but no more than one Settings
-     * page every 30 minutes (or at once when they tapped the notification), so it never turns into a loop of Settings pages.
+     * Never launch Settings pages automatically on app resume or on a timer. The guard may notify the owner
+     * that access is missing, but the owner opens the relevant Settings page deliberately from that notification
+     * or from the feature's own explanation. This prevents repeated permission/setup interruptions.
      */
     fun nextFix(ctx: Context, force: Boolean): Intent? {
-        val prefs = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        if (!force && now - prefs.getLong("guard_last_open", 0L) < OPEN_EVERY_MS) return null
+        if (!force) return null
         val g = gaps(ctx).firstOrNull() ?: return null
-        prefs.edit().putLong("guard_last_open", now).apply()
         return g.fix
     }
 
